@@ -35,6 +35,7 @@ import org.dom4j.io.SAXReader;
 
 import org.junit.Test;
 
+import org.springframework.context.ApplicationContextException;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -151,6 +152,45 @@ public class XsltViewTests {
 		assertHtmlOutput(this.response.getContentAsString());
 		assertTrue(this.response.getContentAsString().contains("Product List"));
 
+	}
+
+	@Test
+	public void invalidStylesheetLocation() {
+		for (String location : new String[] {"file:products.xsl", "/file:products.xsl"}) {
+			testInvalidStylesheetLocation(location);
+		}
+	}
+
+	@Test  // CVE-2026-47884
+	public void invalidStylesheetLocationWithUrlOrPathTraversal() throws Exception {
+		String stylesheetUrl = new ClassPathResource("products.xsl", getClass()).getURL().toExternalForm();
+
+		// URL-based locations, as is or behind a leading slash
+		testInvalidStylesheetLocation(stylesheetUrl);
+		testInvalidStylesheetLocation("/" + stylesheetUrl);
+		testInvalidStylesheetLocation("url:" + stylesheetUrl);
+		testInvalidStylesheetLocation("classpath:org/springframework/web/servlet/view/xslt/products.xsl");
+		testInvalidStylesheetLocation("/classpath:org/springframework/web/servlet/view/xslt/products.xsl");
+		testInvalidStylesheetLocation("http://localhost/evil.xsl");
+
+		// Path traversal, including backslash and encoded variants
+		testInvalidStylesheetLocation("/org/springframework/web/servlet/view/../view/xslt/products.xsl");
+		testInvalidStylesheetLocation("\\org\\springframework\\web\\servlet\\view\\..\\view\\xslt\\products.xsl");
+		testInvalidStylesheetLocation("/org/springframework/web/servlet/view/%2E%2E/view/xslt/products.xsl");
+
+		// Protected directories
+		testInvalidStylesheetLocation("/WEB-INF/products.xsl");
+		testInvalidStylesheetLocation("/meta-inf/products.xsl");
+	}
+
+	private void testInvalidStylesheetLocation(String location) {
+		try {
+			getXsltView(location);
+			fail("Expected ApplicationContextException for stylesheet location '" + location + "'");
+		}
+		catch (ApplicationContextException ex) {
+			assertTrue(ex.getMessage(), ex.getMessage().startsWith("Invalid XSLT stylesheet location"));
+		}
 	}
 
 	private org.w3c.dom.Document getDomDocument() throws ParserConfigurationException, SAXException, IOException {
